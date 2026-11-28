@@ -38,9 +38,9 @@ npm run dev
 Open the local URL printed by Next.js. Set these environment variables in `.env.local` and in the eventual hosting provider's server/build environment:
 
 - `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (the project-specific publishable key is prefilled in `.env.example`)
 
-Configure the Supabase Auth URL allow-list to include your local callback (for example `http://localhost:3000/auth/callback`) and the eventual deployed callback URL. The sign-in page sends a magic link only to an existing Supabase Auth user (`shouldCreateUser: false`); self-service account creation is disabled in the app. Create/invite the owner account in Supabase first and disable public sign-ups in Auth settings. Never place service-role keys or AI provider secrets in browser code or commit `.env.local`.
+In Supabase Dashboard → Authentication → URL Configuration, set the Site URL to your app's current origin and add `http://localhost:3000/auth/callback` to Redirect URLs for local testing. Add the exact deployed callback URL once the hosting domain is selected. Email sign-in is the only provider this setup needs. The sign-in page sends a magic link only to an existing Supabase Auth user (`shouldCreateUser: false`); self-service account creation is disabled in the app. Create/invite the owner account in Supabase first and disable public sign-ups in Auth settings. The Supabase publishable key is intended for client use; never put a service-role or secret key in this file. Never place service-role keys or AI provider secrets in browser code or commit `.env.local`.
 
 ## Safety and company boundaries
 
