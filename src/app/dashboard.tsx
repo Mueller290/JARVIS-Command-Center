@@ -7,6 +7,7 @@ import {
   LockKeyhole, Menu, Search, Send, Settings, ShieldCheck, Sparkles, Workflow, X,
   Building2, Wallet, Globe2, BookOpen, Plus, Trash2
 } from 'lucide-react';
+import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 
 type ModuleKey = 'Business HQ' | 'Financial Command' | 'Website Command' | 'Company Knowledge' | 'Approval Center';
 type RecordItem = { id: string; module: ModuleKey; title: string; detail: string; status: string; createdAt: string };
@@ -40,17 +41,71 @@ export default function Dashboard({ authConfigured = false, signedInEmail = '' }
   const filteredModules = useMemo(() => modules.filter(m => (m.key+' '+m.description).toLowerCase().includes(query.toLowerCase())), [query]);
   const moduleRecords = records.filter(r => r.module === active);
   useEffect(() => {
-    try { const saved = window.localStorage.getItem('jarvis-workspace-records-v1'); if (saved) setRecords(JSON.parse(saved) as RecordItem[]); } catch { setNotice('Local workspace data could not be loaded.'); }
-  }, []);
+    if (!authConfigured) {
+      try { const saved = window.localStorage.getItem('jarvis-workspace-records-v1'); if (saved) setRecords(JSON.parse(saved) as RecordItem[]); } catch { setNotice('Local preview data could not be loaded.'); }
+      return;
+    }
+    let cancelled = false;
+    const loadCloudRecords = async () => {
+      try {
+        const supabase = createSupabaseBrowserClient();
+        const { data, error } = await supabase.from('workspace_records')
+          .select('id,module,title,detail,status,created_at')
+          .order('created_at', { ascending: false });
+        if (error) throw error;
+        if (!cancelled) setRecords((data ?? []).map(row => ({
+          id: row.id, module: row.module as ModuleKey, title: row.title, detail: row.detail,
+          status: row.status, createdAt: row.created_at
+        })));
+      } catch {
+        if (!cancelled) setNotice('Cloud records could not be loaded. Your saved records have not been changed.');
+      }
+    };
+    void loadCloudRecords();
+    return () => { cancelled = true; };
+  }, [authConfigured]);
   useEffect(() => {
-    try { window.localStorage.setItem('jarvis-workspace-records-v1', JSON.stringify(records)); } catch { /* Browser storage may be unavailable. */ }
-  }, [records]);
-  const addRecord = () => {
+    if (!authConfigured) {
+      try { window.localStorage.setItem('jarvis-workspace-records-v1', JSON.stringify(records)); } catch { /* Browser storage may be unavailable. */ }
+    }
+  }, [records, authConfigured]);
+  const addRecord = async () => {
     if (!activeModule || !title.trim()) return;
-    const item: RecordItem = {id: crypto.randomUUID(),module:activeModule.key,title:title.trim(),detail:detail.trim(),status,createdAt:new Date().toISOString()};
-    setRecords(prev => [item,...prev]); setTitle(''); setDetail(''); setNotice('Saved in this browser. This is not yet synced to Supabase.');
+    const cleanTitle = title.trim();
+    const cleanDetail = detail.trim();
+    if (authConfigured) {
+      try {
+        const supabase = createSupabaseBrowserClient();
+        const { data: { user }, error: userError } = await supabase.auth.getUser();
+        if (userError || !user) throw new Error('Your JARVIS session could not be verified.');
+        const { data, error } = await supabase.from('workspace_records')
+          .insert({ owner_id: user.id, module: activeModule.key, title: cleanTitle, detail: cleanDetail, status })
+          .select('id,module,title,detail,status,created_at').single();
+        if (error) throw error;
+        const item: RecordItem = { id: data.id, module: data.module as ModuleKey, title: data.title, detail: data.detail, status: data.status, createdAt: data.created_at };
+        setRecords(prev => [item, ...prev]); setTitle(''); setDetail(''); setNotice('Saved securely to your JARVIS cloud workspace.');
+      } catch {
+        setNotice('Could not save this record to the cloud. Please try again; your existing records are unchanged.');
+      }
+      return;
+    }
+    const item: RecordItem = {id: crypto.randomUUID(),module:activeModule.key,title:cleanTitle,detail:cleanDetail,status,createdAt:new Date().toISOString()};
+    setRecords(prev => [item,...prev]); setTitle(''); setDetail(''); setNotice('Saved in this browser preview only.');
   };
-  const deleteRecord = (id:string) => setRecords(prev => prev.filter(r => r.id !== id));
+  const deleteRecord = async (id:string) => {
+    if (authConfigured) {
+      try {
+        const supabase = createSupabaseBrowserClient();
+        const { data, error } = await supabase.from('workspace_records').delete().eq('id', id).select('id');
+        if (error || !data?.length) throw error ?? new Error('Record was not found.');
+        setRecords(prev => prev.filter(r => r.id !== id)); setNotice('Cloud record deleted.');
+      } catch {
+        setNotice('Could not delete this cloud record. Please try again.');
+      }
+      return;
+    }
+    setRecords(prev => prev.filter(r => r.id !== id));
+  };
   const submitCommand = () => {
     if (!commandText.trim()) return;
     setNotice('Command captured as a note. AI command execution and external integrations are not connected yet.');
