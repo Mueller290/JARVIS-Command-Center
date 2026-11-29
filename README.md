@@ -12,7 +12,7 @@ The `codex/jarvis-five-systems` branch contains the first interactive five-syste
 - **Company Knowledge** — capture company reference notes and operating policies.
 - **Approval Center** — record action requests for owner review.
 
-The interface preserves the existing JARVIS dark/cyan visual direction. The owner sign-in foundation now uses Supabase Auth magic links, cookie-backed server sessions, and route protection when Supabase environment variables are configured. The five-system records still save in browser local storage only; authenticated cloud data sync is not yet connected. Without environment variables, the app intentionally opens in a clearly labeled local preview mode.
+The interface preserves the existing JARVIS dark/cyan visual direction. The owner sign-in foundation uses Supabase Auth magic links, cookie-backed server sessions, and a server-side email allowlist. The five-system records still save in browser local storage only; cloud data sync is not yet connected. Without Supabase environment variables, the app intentionally opens in a clearly labeled local preview mode.
 
 ## Supabase database
 
@@ -39,8 +39,9 @@ Open the local URL printed by Next.js. Set these environment variables in `.env.
 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (the project-specific publishable key is prefilled in `.env.example`)
+- `JARVIS_OWNER_EMAIL` (the one authorized owner email; keep this server-only and do not prefix it with `NEXT_PUBLIC_`)
 
-In Supabase Dashboard → Authentication → URL Configuration, set the Site URL to your app's current origin and add `http://localhost:3000/auth/callback` to Redirect URLs for local testing. Add the exact deployed callback URL once the hosting domain is selected. Email sign-in is the only provider this setup needs. The sign-in page sends a magic link only to an existing Supabase Auth user (`shouldCreateUser: false`); self-service account creation is disabled in the app. Create/invite the owner account in Supabase first and disable public sign-ups in Auth settings. The Supabase publishable key is intended for client use; never put a service-role or secret key in this file. Never place service-role keys or AI provider secrets in browser code or commit `.env.local`.
+In Supabase Dashboard → Authentication → URL Configuration, set the Site URL to your app's current origin and add `http://localhost:3000/auth/callback` to Redirect URLs for local testing. Add the exact deployed callback URL once the hosting domain is selected. Email sign-in is the only provider this setup needs. The sign-in endpoint checks the configured owner email server-side and sends a magic link only to that address; account creation is disabled in the app. Create/invite the owner account in Supabase first and disable public sign-ups in Auth settings. The Supabase publishable key is intended for client use; never put a service-role or secret key in this file. Never place service-role keys or AI provider secrets in browser code or commit `.env.local`.
 
 ## Safety and company boundaries
 
