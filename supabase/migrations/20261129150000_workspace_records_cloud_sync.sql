@@ -17,4 +17,5 @@ to authenticated
 using ((select auth.uid()) = owner_id)
 with check ((select auth.uid()) = owner_id);
 
+revoke all on public.workspace_records from anon;
 grant select, insert, update, delete on public.workspace_records to authenticated;
