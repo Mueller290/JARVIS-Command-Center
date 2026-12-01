@@ -6,7 +6,7 @@ export async function POST(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!ownerEmail || !url || !key) {
-    return NextResponse.json({ error: 'Owner sign-in is not configured yet. Set the JARVIS owner email and Supabase settings.' }, { status: 503 });
+    return NextResponse.json({ error: 'Owner sign-in is not configured yet. Check the JARVIS owner email and Supabase settings.' }, { status: 503 });
   }
 
   let email = '';
@@ -21,13 +21,17 @@ export async function POST(request: NextRequest) {
   }
 
   const supabase = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
-  const emailRedirectTo = new URL('/auth/callback', request.url).toString();
   const { error } = await supabase.auth.signInWithOtp({
     email: ownerEmail,
-    options: { shouldCreateUser: false, emailRedirectTo }
+    options: { shouldCreateUser: false }
   });
   if (error) {
-    return NextResponse.json({ error: 'Supabase could not send the sign-in link. Confirm the owner account exists and email sign-in is enabled.' }, { status: 400 });
+    const rateLimited = error.status === 429 || /rate limit|security purposes/i.test(error.message);
+    return NextResponse.json({
+      error: rateLimited
+        ? 'Supabase has temporarily limited email delivery. Wait before requesting another code.'
+        : 'Supabase could not send the code. Confirm email sign-in is enabled and the owner account exists.'
+    }, { status: rateLimited ? 429 : 400 });
   }
   return NextResponse.json({ ok: true });
 }
