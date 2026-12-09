@@ -9,6 +9,17 @@ import {
 } from 'lucide-react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 
+
+
+const PIN_STORAGE_KEY = 'jarvis-device-pin-v1';
+async function derivePinHash(pin: string, saltHex?: string) {
+  const salt = saltHex ? Uint8Array.from(saltHex.match(/.{2}/g)!.map(byte => parseInt(byte, 16))) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 150000, hash: 'SHA-256' }, key, 256);
+  const hash = Array.from(new Uint8Array(bits), byte => byte.toString(16).padStart(2, '0')).join('');
+  return { salt: Array.from(salt, byte => byte.toString(16).padStart(2, '0')).join(''), hash };
+}
+
 type ModuleKey = 'Business HQ' | 'Financial Command' | 'Website Command' | 'Company Knowledge' | 'Approval Center';
 type RecordItem = { id: string; module: ModuleKey; title: string; detail: string; status: string; createdAt: string };
 const nav = [
@@ -36,10 +47,36 @@ export default function Dashboard({ authConfigured = false, signedInEmail = '' }
   const [title, setTitle] = useState('');
   const [detail, setDetail] = useState('');
   const [status, setStatus] = useState('Planned');
+  const [pinMode, setPinMode] = useState<'loading' | 'setup' | 'unlock' | 'open'>('loading');
+  const [pinInput, setPinInput] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
+  const [pinMessage, setPinMessage] = useState('Preparing your device lock…');
   const [notice, setNotice] = useState(authConfigured ? 'Signed-in workspace. Loading your owner-only cloud records.' : 'Supabase is not configured yet. This preview is open in local-only mode; add the project environment variables to enable owner sign-in.');
   const activeModule = modules.find(m => m.key === active);
   const filteredModules = useMemo(() => modules.filter(m => (m.key+' '+m.description).toLowerCase().includes(query.toLowerCase())), [query]);
   const moduleRecords = records.filter(r => r.module === active);
+  useEffect(() => {
+    if (!authConfigured) { setPinMode('open'); return; }
+    try { setPinMode(window.localStorage.getItem(PIN_STORAGE_KEY) ? 'unlock' : 'setup'); }
+    catch { setPinMessage('This browser could not access secure local storage. Please enable site storage and reload.'); setPinMode('setup'); }
+  }, [authConfigured]);
+  const submitPin = async () => {
+    if (!/^\\d{4}$/.test(pinInput)) { setPinMessage('Enter a four-digit PIN.'); return; }
+    try {
+      if (pinMode === 'setup') {
+        if (pinInput !== pinConfirm) { setPinMessage('Those PINs do not match. Please enter them again.'); return; }
+        const derived = await derivePinHash(pinInput);
+        window.localStorage.setItem(PIN_STORAGE_KEY, JSON.stringify(derived));
+        setPinInput(''); setPinConfirm(''); setPinMessage(''); setPinMode('open');
+      } else if (pinMode === 'unlock') {
+        const saved = JSON.parse(window.localStorage.getItem(PIN_STORAGE_KEY) || 'null') as { salt: string; hash: string } | null;
+        if (!saved) { setPinMode('setup'); setPinMessage('Create a new device PIN to continue.'); return; }
+        const derived = await derivePinHash(pinInput, saved.salt);
+        if (derived.hash !== saved.hash) { setPinInput(''); setPinMessage('That PIN did not match. Try again.'); return; }
+        setPinInput(''); setPinMessage(''); setPinMode('open');
+      }
+    } catch { setPinMessage('The device PIN could not be saved or checked. Please reload and try again.'); }
+  };
   useEffect(() => {
     if (!authConfigured) {
       try { const saved = window.localStorage.getItem('jarvis-workspace-records-v1'); if (saved) setRecords(JSON.parse(saved) as RecordItem[]); } catch { setNotice('Local preview data could not be loaded.'); }
@@ -113,6 +150,8 @@ export default function Dashboard({ authConfigured = false, signedInEmail = '' }
   };
   const choose = (label:string) => { setActive(label); setMobileOpen(false); };
   const count = (key:ModuleKey) => records.filter(r=>r.module===key).length;
+
+  if (authConfigured && pinMode !== 'open') return <main className="auth-shell"><section className="auth-card"><div className="auth-mark"><LockKeyhole size={25}/></div><div className="auth-eyebrow">JARVIS · DEVICE QUICK UNLOCK</div><h1>{pinMode === 'setup' ? 'CREATE YOUR PIN' : pinMode === 'unlock' ? 'WELCOME BACK' : 'SECURING SESSION'}</h1><p className="auth-subtitle">Command Center</p><p className="auth-copy">{pinMode === 'setup' ? 'Create a four-digit PIN for quick access on this device. Your email verification remains your account sign-in.' : pinMode === 'unlock' ? 'Enter your four-digit device PIN to unlock your JARVIS workspace.' : 'Please wait while JARVIS prepares your device lock.'}</p>{pinMode !== 'loading' && <form className="auth-form" onSubmit={event => { event.preventDefault(); void submitPin(); }}><label htmlFor="jarvis-pin">{pinMode === 'setup' ? 'Choose a four-digit PIN' : 'Four-digit PIN'}</label><input id="jarvis-pin" type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]*" maxLength={4} value={pinInput} onChange={event => setPinInput(event.target.value.replace(/\\D/g, '').slice(0,4))} placeholder="••••" required/>{pinMode === 'setup' && <><label htmlFor="jarvis-pin-confirm">Confirm your PIN</label><input id="jarvis-pin-confirm" type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]*" maxLength={4} value={pinConfirm} onChange={event => setPinConfirm(event.target.value.replace(/\\D/g, '').slice(0,4))} placeholder="••••" required/></>}<button type="submit" disabled={pinInput.length !== 4 || (pinMode === 'setup' && pinConfirm.length !== 4)}>{pinMode === 'setup' ? 'Save my PIN' : 'Unlock JARVIS'}</button></form>}<p className="auth-message" role="status">{pinMessage}</p><p className="auth-back">This PIN is a convenience lock for this browser, not a replacement for email account verification. Use a PIN you do not use elsewhere.</p></section></main>;
 
   return <main className="shell">
     <aside className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`}>
