@@ -95,7 +95,7 @@ export default function LoginPage() {
                 pattern="[0-9]*"
                 maxLength={6}
                 value={code}
-                onChange={(event) => setCode(event.target.value.replace(/\\D/g, '').slice(0, 6))}
+                onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="123456"
                 required
               />
